@@ -1,0 +1,1413 @@
+<!DOCTYPE html>
+<html lang="he" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#7c6af7">
+<title>StudyNote</title>
+<link rel="manifest" href="manifest.json">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<!-- SERVICE WORKER registration -->
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    // Inline SW via blob for single-file PWA
+    const swCode = `
+      const CACHE = 'studynote-v1';
+      self.addEventListener('install', e => {
+        self.skipWaiting();
+      });
+      self.addEventListener('activate', e => {
+        e.waitUntil(clients.claim());
+      });
+      self.addEventListener('fetch', e => {
+        e.respondWith(
+          caches.match(e.request).then(r => r || fetch(e.request).catch(() => new Response('Offline', {status: 503})))
+        );
+      });
+    `;
+    const blob = new Blob([swCode], {type:'application/javascript'});
+    const swUrl = URL.createObjectURL(blob);
+    navigator.serviceWorker.register(swUrl).catch(()=>{});
+  });
+}
+</script>
+
+<style>
+:root {
+  --bg: #0f0f13;
+  --surface: #17171f;
+  --surface2: #1e1e28;
+  --surface3: #252532;
+  --border: #2e2e3e;
+  --border-light: #3a3a4e;
+  --text: #e8e8f0;
+  --text-muted: #8888a8;
+  --text-dim: #5a5a72;
+  --accent: #7c6af7;
+  --accent2: #e86cbb;
+  --accent3: #4ec9c1;
+  --accent4: #f5a623;
+  --accent5: #5dde7c;
+  --danger: #ff5f6d;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 8px 32px rgba(0,0,0,0.5);
+  /* Tablet-optimized touch targets */
+  --touch: 48px;
+  --touch-sm: 40px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  font-family: 'DM Sans', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100%; width: 100%;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+
+/* ─── LAYOUT ─────────────────────────────────── */
+.app {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* ─── TITLEBAR ───────────────────────────────── */
+.titlebar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center;
+  padding: 0 16px; gap: 10px;
+  height: 56px; flex-shrink: 0;
+  -webkit-user-select: none; user-select: none;
+}
+.logo {
+  font-family: 'Playfair Display'; font-size: 20px; color: var(--accent);
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+}
+.logo-icon {
+  width: 34px; height: 34px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border-radius: 9px; display: flex; align-items: center; justify-content: center;
+  font-size: 14px; color: white; font-weight: 700; font-family: 'DM Mono';
+}
+.tb-spacer { flex: 1; }
+.tb-btn {
+  height: var(--touch-sm); min-width: var(--touch-sm);
+  padding: 0 14px;
+  background: var(--surface2); border: 1px solid var(--border);
+  color: var(--text-muted); border-radius: var(--radius-sm);
+  cursor: pointer; font-size: 14px; font-family: 'DM Sans';
+  display: flex; align-items: center; gap: 6px;
+  transition: all 0.15s; white-space: nowrap;
+}
+.tb-btn:hover, .tb-btn:active { background: var(--surface3); color: var(--text); }
+.tb-btn.accent { background: var(--accent); border-color: var(--accent); color: white; }
+
+/* Search */
+.search-wrap {
+  display: flex; align-items: center;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 24px; padding: 0 14px; gap: 8px;
+  height: var(--touch-sm); flex: 1; max-width: 320px;
+}
+.search-wrap input {
+  background: none; border: none; outline: none;
+  color: var(--text); font-size: 14px; font-family: 'DM Sans'; width: 100%;
+}
+.search-wrap input::placeholder { color: var(--text-dim); }
+
+/* ─── MAIN AREA ──────────────────────────────── */
+.main {
+  display: flex; overflow: hidden; position: relative;
+}
+
+/* ─── LEFT DRAWER (Notebooks + Sections) ─────── */
+.drawer {
+  width: 280px; flex-shrink: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  transition: transform 0.25s cubic-bezier(0.4,0,0.2,1);
+  z-index: 30;
+}
+.drawer.hidden { transform: translateX(-100%); position: absolute; height: 100%; }
+
+.drawer-tabs {
+  display: flex; border-bottom: 1px solid var(--border);
+}
+.drawer-tab {
+  flex: 1; height: 46px; border: none; background: none;
+  color: var(--text-muted); font-size: 13px; font-family: 'DM Sans';
+  cursor: pointer; transition: all 0.15s; font-weight: 500;
+  border-bottom: 2px solid transparent;
+}
+.drawer-tab.active { color: var(--accent); border-bottom-color: var(--accent); background: var(--surface2); }
+
+.drawer-panel { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+.drawer-panel.active { display: flex; }
+
+.panel-header {
+  padding: 12px 14px 8px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.panel-title { font-size: 11px; font-weight: 600; color: var(--text-dim); letter-spacing: 1.2px; text-transform: uppercase; }
+
+.icon-btn {
+  width: var(--touch-sm); height: var(--touch-sm);
+  background: none; border: none; cursor: pointer;
+  color: var(--text-dim); border-radius: var(--radius-sm);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px; transition: all 0.15s;
+}
+.icon-btn:hover, .icon-btn:active { color: var(--accent); background: var(--surface3); }
+
+.list-scroll { flex: 1; overflow-y: auto; padding: 4px 8px 80px; }
+
+/* Notebook items */
+.nb-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 12px; border-radius: var(--radius-sm);
+  cursor: pointer; transition: all 0.15s; min-height: var(--touch);
+  margin-bottom: 2px;
+}
+.nb-item:hover, .nb-item:active { background: var(--surface2); }
+.nb-item.active { background: var(--surface3); }
+.nb-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.nb-name { flex: 1; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nb-badge { font-size: 11px; color: var(--text-dim); background: var(--surface2); padding: 2px 7px; border-radius: 10px; }
+
+/* Section items */
+.sec-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 11px 12px; border-radius: var(--radius-sm);
+  cursor: pointer; transition: all 0.15s; min-height: var(--touch);
+  margin-bottom: 2px;
+}
+.sec-item:hover, .sec-item:active { background: var(--surface3); }
+.sec-item.active { background: var(--surface3); }
+.sec-icon { font-size: 18px; }
+.sec-name { flex: 1; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sec-count { font-size: 11px; color: var(--text-dim); }
+
+/* Add button inside lists */
+.add-list-btn {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: var(--radius-sm);
+  cursor: pointer; font-size: 13px; color: var(--text-dim);
+  border: 1px dashed var(--border); margin: 8px;
+  transition: all 0.15s; background: none; width: calc(100% - 16px);
+  font-family: 'DM Sans'; min-height: var(--touch-sm);
+}
+.add-list-btn:hover, .add-list-btn:active { border-color: var(--accent); color: var(--accent); }
+
+/* ─── PAGES SIDEBAR ──────────────────────────── */
+.pages-sidebar {
+  width: 240px; flex-shrink: 0;
+  background: var(--surface2);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  transition: transform 0.25s cubic-bezier(0.4,0,0.2,1);
+  z-index: 20;
+}
+.pages-sidebar.hidden { display: none; }
+
+.page-item {
+  padding: 12px 14px; cursor: pointer;
+  transition: all 0.15s; border-left: 3px solid transparent;
+  min-height: 60px;
+}
+.page-item:hover, .page-item:active { background: var(--surface3); }
+.page-item.active { background: var(--surface3); border-left-color: var(--accent); }
+.page-item-title { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-item-meta { font-size: 11px; color: var(--text-dim); margin-top: 3px; }
+.page-item-tags { display: flex; gap: 4px; margin-top: 5px; flex-wrap: wrap; }
+.tag-chip { font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: 500; }
+
+/* ─── EDITOR ─────────────────────────────────── */
+.editor-wrap {
+  flex: 1; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg);
+}
+
+.editor-header {
+  padding: 16px 20px 0; border-bottom: 1px solid var(--border);
+  background: var(--bg); flex-shrink: 0;
+}
+.page-title-input {
+  font-family: 'Playfair Display'; font-size: 30px; font-weight: 700;
+  color: var(--text); background: none; border: none; outline: none;
+  width: 100%; line-height: 1.2; padding: 0;
+}
+.page-title-input::placeholder { color: var(--text-dim); }
+
+.tag-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 0; flex-wrap: wrap; min-height: 40px;
+}
+.tag-label { font-size: 12px; color: var(--text-dim); }
+.tag-input {
+  background: none; border: none; outline: none;
+  font-size: 12px; color: var(--text-muted); font-family: 'DM Sans';
+  min-width: 100px;
+}
+.tag-input::placeholder { color: var(--text-dim); }
+
+/* Format toolbar — tablet-friendly, scrollable */
+.format-bar {
+  display: flex; align-items: center; gap: 3px;
+  padding: 8px 0 8px; overflow-x: auto; scrollbar-width: none;
+}
+.format-bar::-webkit-scrollbar { display: none; }
+
+.fmt-btn {
+  height: 36px; min-width: 36px; padding: 0 10px;
+  background: none; border: none; color: var(--text-muted);
+  border-radius: var(--radius-sm); cursor: pointer; font-size: 14px;
+  font-family: 'DM Sans'; font-weight: 600;
+  transition: all 0.15s; display: flex; align-items: center; justify-content: center;
+  white-space: nowrap; flex-shrink: 0;
+}
+.fmt-btn:hover, .fmt-btn:active { background: var(--surface3); color: var(--text); }
+.fmt-sep { width: 1px; height: 24px; background: var(--border); flex-shrink: 0; margin: 0 2px; }
+.fmt-select {
+  background: var(--surface3); border: 1px solid var(--border); color: var(--text);
+  font-family: 'DM Sans'; font-size: 13px; border-radius: var(--radius-sm);
+  padding: 4px 8px; cursor: pointer; outline: none; height: 36px; flex-shrink: 0;
+}
+.hl-dot {
+  width: 20px; height: 20px; border-radius: 4px; border: none;
+  cursor: pointer; flex-shrink: 0; transition: transform 0.1s;
+}
+.hl-dot:hover { transform: scale(1.2); }
+
+/* ─── CANVAS ─────────────────────────────────── */
+.editor-canvas {
+  flex: 1; overflow-y: auto; padding: 20px;
+  position: relative;
+}
+
+/* DRAWING CANVAS (stylus) */
+.draw-canvas {
+  position: absolute; inset: 0;
+  pointer-events: none; z-index: 5;
+  display: none;
+}
+.draw-canvas.active { pointer-events: all; display: block; }
+
+/* Rich text */
+.editor-content {
+  min-height: 100%;
+  max-width: 900px; margin: 0 auto;
+  outline: none; font-size: 16px; line-height: 1.8;
+  color: var(--text); font-family: 'DM Sans';
+  caret-color: var(--accent);
+}
+.editor-content:empty::before {
+  content: 'ابدأ الكتابة... / Start writing... Use / for commands';
+  color: var(--text-dim); pointer-events: none;
+}
+.editor-content h1 { font-family: 'Playfair Display'; font-size: 28px; margin: 22px 0 10px; }
+.editor-content h2 { font-family: 'Playfair Display'; font-size: 22px; margin: 18px 0 8px; }
+.editor-content h3 { font-size: 17px; font-weight: 600; margin: 14px 0 6px; }
+.editor-content p { margin: 6px 0; }
+.editor-content ul, .editor-content ol { margin: 8px 0 8px 26px; }
+.editor-content li { margin: 5px 0; }
+.editor-content blockquote {
+  border-left: 3px solid var(--accent); padding: 6px 16px;
+  margin: 12px 0; color: var(--text-muted);
+  background: var(--surface); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.editor-content code {
+  background: var(--surface3); padding: 2px 7px; border-radius: 4px;
+  font-family: 'DM Mono'; font-size: 13px; color: var(--accent3);
+}
+.editor-content pre {
+  background: var(--surface); padding: 16px 18px; border-radius: var(--radius);
+  margin: 12px 0; overflow-x: auto; border: 1px solid var(--border);
+}
+.editor-content pre code { background: none; padding: 0; }
+.editor-content table { border-collapse: collapse; margin: 14px 0; width: 100%; }
+.editor-content th, .editor-content td { border: 1px solid var(--border); padding: 10px 14px; }
+.editor-content th { background: var(--surface); font-weight: 600; }
+.editor-content hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
+.editor-content a { color: var(--accent); }
+.editor-content mark { background: rgba(124,106,247,0.25); color: var(--text); border-radius: 3px; padding: 1px 2px; }
+
+/* ─── DRAWING TOOLBAR ────────────────────────── */
+.draw-toolbar {
+  position: absolute; bottom: 80px; right: 16px; z-index: 10;
+  display: none; flex-direction: column; gap: 8px; align-items: center;
+}
+.draw-toolbar.visible { display: flex; }
+.draw-tool-btn {
+  width: 44px; height: 44px; border-radius: 50%;
+  border: 2px solid var(--border); background: var(--surface);
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+  font-size: 18px; box-shadow: var(--shadow); transition: all 0.15s;
+  color: var(--text-muted);
+}
+.draw-tool-btn:hover, .draw-tool-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+.draw-color-btn { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; }
+.draw-size { width: 44px; background: var(--surface); border-radius: 22px; padding: 4px; display: flex; flex-direction: column; gap: 4px; align-items: center; border: 1px solid var(--border); }
+
+/* ─── SPLASH ─────────────────────────────────── */
+.splash {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; height: 100%; gap: 14px; text-align: center; padding: 40px;
+}
+.splash-logo { font-family: 'Playfair Display'; font-size: 52px; color: var(--accent); margin-bottom: 8px; }
+.splash-sub { color: var(--text-muted); font-size: 15px; }
+.splash-hint { color: var(--text-dim); font-size: 13px; }
+
+/* ─── BOTTOM NAV (tablet) ────────────────────── */
+.bottom-nav {
+  height: 56px; background: var(--surface);
+  border-top: 1px solid var(--border);
+  display: flex; align-items: center;
+}
+.nav-btn {
+  flex: 1; height: 100%; border: none; background: none;
+  color: var(--text-dim); cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; font-size: 10px; font-family: 'DM Sans'; font-weight: 500;
+  transition: all 0.15s;
+}
+.nav-btn .nav-icon { font-size: 20px; }
+.nav-btn.active { color: var(--accent); }
+.nav-btn:active { background: var(--surface2); }
+
+/* ─── STATUS ─────────────────────────────────── */
+.statusbar {
+  background: var(--surface2); border-top: 1px solid var(--border);
+  padding: 4px 16px; font-size: 11px; color: var(--text-dim);
+  display: flex; align-items: center; gap: 16px;
+  display: none; /* hidden on tablet, shown in statusbar only */
+}
+
+/* ─── MODALS ─────────────────────────────────── */
+.overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+  backdrop-filter: blur(6px); z-index: 100;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  padding: 20px;
+}
+.overlay.open { opacity: 1; pointer-events: all; }
+.modal {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 16px; padding: 28px;
+  width: 100%; max-width: 480px;
+  box-shadow: var(--shadow);
+  transform: translateY(20px); transition: transform 0.2s;
+}
+.overlay.open .modal { transform: translateY(0); }
+.modal h2 { font-family: 'Playfair Display'; font-size: 22px; margin-bottom: 22px; }
+.field { margin-bottom: 18px; }
+.field label { display: block; font-size: 11px; font-weight: 600; color: var(--text-dim); margin-bottom: 7px; text-transform: uppercase; letter-spacing: 1px; }
+.field input, .field select {
+  width: 100%; background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 12px 16px; height: var(--touch);
+  color: var(--text); font-family: 'DM Sans'; font-size: 15px; outline: none;
+  transition: border-color 0.15s;
+}
+.field input:focus { border-color: var(--accent); }
+.color-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.cswatch {
+  width: 36px; height: 36px; border-radius: 50%; cursor: pointer;
+  border: 3px solid transparent; transition: all 0.15s;
+}
+.cswatch.sel { border-color: white; transform: scale(1.18); }
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; }
+.btn {
+  height: var(--touch); padding: 0 24px; border-radius: var(--radius-sm);
+  cursor: pointer; font-family: 'DM Sans'; font-size: 14px; font-weight: 600;
+  border: none; transition: all 0.15s; display: flex; align-items: center; gap: 8px;
+}
+.btn-primary { background: var(--accent); color: white; }
+.btn-primary:active { background: #6a58e8; }
+.btn-ghost { background: var(--surface3); color: var(--text-muted); }
+.btn-ghost:active { color: var(--text); }
+.btn-danger { background: var(--danger); color: white; }
+
+/* ─── CTX MENU ───────────────────────────────── */
+.ctx-menu {
+  position: fixed; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 8px; min-width: 200px; box-shadow: var(--shadow);
+  z-index: 200; display: none;
+}
+.ctx-menu.open { display: block; }
+.ctx-item {
+  padding: 12px 14px; border-radius: var(--radius-sm); cursor: pointer;
+  font-size: 14px; display: flex; align-items: center; gap: 12px; min-height: 44px;
+  transition: background 0.1s;
+}
+.ctx-item:hover, .ctx-item:active { background: var(--surface3); }
+.ctx-item.danger { color: var(--danger); }
+.ctx-sep { height: 1px; background: var(--border); margin: 4px 0; }
+
+/* ─── SCROLLBAR ──────────────────────────────── */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-light); border-radius: 10px; }
+
+/* ─── ANIMATIONS ─────────────────────────────── */
+@keyframes fadeIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+.ani { animation: fadeIn 0.18s ease-out; }
+
+/* ─── TABLET RESPONSIVE ──────────────────────── */
+@media (max-width: 900px) {
+  .drawer { position: absolute; height: 100%; }
+  .drawer.hidden { transform: translateX(-100%); }
+  .pages-sidebar { position: absolute; left: 0; height: 100%; z-index: 15; }
+  .pages-sidebar.hidden { display: none; }
+}
+
+/* Highlight bar when drawing mode */
+.draw-mode-bar {
+  background: var(--accent); color: white;
+  padding: 6px 16px; font-size: 13px; font-weight: 500;
+  display: none; align-items: center; justify-content: space-between;
+}
+.draw-mode-bar.visible { display: flex; }
+
+/* Word count */
+#wc { margin-left: auto; }
+#saved-badge { color: var(--accent5); }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- TITLEBAR -->
+  <div class="titlebar">
+    <div class="logo">
+      <div class="logo-icon">SN</div>
+      <span class="logo-text">StudyNote</span>
+    </div>
+    <div class="tb-spacer"></div>
+    <div class="search-wrap">
+      <span style="font-size:14px;color:var(--text-dim)">🔍</span>
+      <input type="text" id="search-inp" placeholder="Search notes..." oninput="doSearch(this.value)">
+    </div>
+    <button class="tb-btn" onclick="showOverlay('backup-modal')" title="Backup">💾 Backup</button>
+    <button class="tb-btn accent" onclick="newPage()" title="New Page">+ Page</button>
+  </div>
+
+  <!-- DRAW MODE BAR -->
+  <div class="draw-mode-bar" id="draw-bar">
+    <span>✏️ Drawing Mode — Stylus active</span>
+    <button class="btn btn-ghost" style="height:32px;padding:0 16px;font-size:13px" onclick="toggleDraw()">Exit Drawing</button>
+  </div>
+
+  <!-- MAIN -->
+  <div class="main" id="main-area">
+
+    <!-- DRAWER: Notebooks + Sections -->
+    <div class="drawer" id="drawer">
+      <div class="drawer-tabs">
+        <button class="drawer-tab active" id="tab-nb" onclick="switchTab('nb')">📓 Notebooks</button>
+        <button class="drawer-tab" id="tab-sec" onclick="switchTab('sec')">§ Sections</button>
+      </div>
+
+      <!-- Notebooks panel -->
+      <div class="drawer-panel active" id="panel-nb">
+        <div class="panel-header">
+          <span class="panel-title" id="nb-panel-title">All Notebooks</span>
+          <button class="icon-btn" onclick="showOverlay('nb-modal')" title="New Notebook">＋</button>
+        </div>
+        <div class="list-scroll" id="nb-list"></div>
+        <button class="add-list-btn" onclick="showOverlay('nb-modal')">＋ New Notebook</button>
+      </div>
+
+      <!-- Sections panel -->
+      <div class="drawer-panel" id="panel-sec">
+        <div class="panel-header">
+          <span class="panel-title" id="sec-panel-title">Sections</span>
+          <button class="icon-btn" onclick="showOverlay('sec-modal')">＋</button>
+        </div>
+        <div class="list-scroll" id="sec-list">
+          <div style="padding:20px;font-size:13px;color:var(--text-dim);text-align:center">Select a notebook first</div>
+        </div>
+        <button class="add-list-btn" onclick="showOverlay('sec-modal')">＋ New Section</button>
+      </div>
+    </div>
+
+    <!-- PAGES SIDEBAR -->
+    <div class="pages-sidebar hidden" id="pages-side">
+      <div class="panel-header" style="border-bottom:1px solid var(--border)">
+        <span class="panel-title" id="pages-panel-title">Pages</span>
+        <button class="icon-btn" onclick="newPage()">＋</button>
+      </div>
+      <div class="list-scroll" id="page-list"></div>
+      <button class="add-list-btn" onclick="newPage()">＋ New Page</button>
+    </div>
+
+    <!-- EDITOR -->
+    <div class="editor-wrap" id="editor-wrap">
+
+      <!-- SPLASH -->
+      <div class="splash" id="splash">
+        <div class="splash-logo">✦</div>
+        <div class="splash-sub">Welcome to StudyNote</div>
+        <div class="splash-hint">Create your first notebook to start studying</div>
+        <button class="btn btn-primary" onclick="showOverlay('nb-modal')" style="margin-top:16px">
+          📓 Create Notebook
+        </button>
+      </div>
+
+      <!-- EDITOR PROPER (hidden until page selected) -->
+      <div id="editor-main" style="display:none;flex:1;display:none;flex-direction:column;overflow:hidden">
+        <div class="editor-header" id="editor-header">
+          <input class="page-title-input" id="pg-title" type="text" placeholder="Untitled Page" oninput="onTitleChange(this.value)">
+          <div class="tag-row">
+            <span class="tag-label">🏷</span>
+            <div id="tags-display"></div>
+            <input class="tag-input" id="tag-inp" placeholder="Add tag, press Enter" onkeydown="onTagKey(event)">
+          </div>
+          <div class="format-bar" id="fmt-bar">
+            <select class="fmt-select" onchange="fmtBlock(this.value)">
+              <option value="p">Normal</option>
+              <option value="h1">H1</option>
+              <option value="h2">H2</option>
+              <option value="h3">H3</option>
+              <option value="pre">Code</option>
+              <option value="blockquote">Quote</option>
+            </select>
+            <div class="fmt-sep"></div>
+            <button class="fmt-btn" onpointerdown="e=>e.preventDefault()" onclick="ec('bold')"><b>B</b></button>
+            <button class="fmt-btn" onclick="ec('italic')"><i>I</i></button>
+            <button class="fmt-btn" onclick="ec('underline')"><u>U</u></button>
+            <button class="fmt-btn" onclick="ec('strikeThrough')"><s>S</s></button>
+            <div class="fmt-sep"></div>
+            <button class="fmt-btn" onclick="ec('insertUnorderedList')">•≡</button>
+            <button class="fmt-btn" onclick="ec('insertOrderedList')">1≡</button>
+            <button class="fmt-btn" onclick="insertTodo()">☐</button>
+            <div class="fmt-sep"></div>
+            <button class="fmt-btn" onclick="insertTable()">⊞</button>
+            <button class="fmt-btn" onclick="ec('insertHTML','<hr><p></p>')">—</button>
+            <button class="fmt-btn" onclick="insertCode()">&lt;/&gt;</button>
+            <button class="fmt-btn" onclick="insertDate()">📅</button>
+            <div class="fmt-sep"></div>
+            <!-- Highlights -->
+            <div class="hl-dot" style="background:#7c6af755;border:2px solid #7c6af7" onclick="hl('#7c6af733')"></div>
+            <div class="hl-dot" style="background:#e86cbb55;border:2px solid #e86cbb;margin:0 3px" onclick="hl('#e86cbb33')"></div>
+            <div class="hl-dot" style="background:#4ec9c155;border:2px solid #4ec9c1;margin-right:3px" onclick="hl('#4ec9c133')"></div>
+            <div class="hl-dot" style="background:#f5a62355;border:2px solid #f5a623;margin-right:3px" onclick="hl('#f5a62333')"></div>
+            <div class="fmt-sep"></div>
+            <button class="fmt-btn" onclick="ec('undo')">↩</button>
+            <button class="fmt-btn" onclick="ec('redo')">↪</button>
+            <div class="fmt-sep"></div>
+            <button class="fmt-btn" onclick="toggleDraw()" title="Toggle drawing/stylus mode" id="draw-btn">✏️</button>
+            <button class="fmt-btn" onclick="clearDrawing()" title="Clear drawing">🗑</button>
+            <div class="fmt-sep"></div>
+            <button class="fmt-btn" onclick="exportPage()">⬇ Export</button>
+          </div>
+        </div>
+
+        <!-- CANVAS AREA -->
+        <div class="editor-canvas" id="ed-canvas">
+          <div style="max-width:900px;margin:0 auto;position:relative">
+            <div class="editor-content" id="ed-content" contenteditable="true" spellcheck="true"></div>
+            <!-- DRAWING OVERLAY -->
+            <canvas id="draw-canvas" class="draw-canvas"
+              style="position:absolute;top:0;left:0;width:100%;border-radius:8px;opacity:0.85"></canvas>
+          </div>
+
+          <!-- DRAW TOOLBAR -->
+          <div class="draw-toolbar" id="draw-toolbar">
+            <button class="draw-tool-btn active" id="dtool-pen" onclick="setDrawTool('pen')" title="Pen">✒️</button>
+            <button class="draw-tool-btn" id="dtool-high" onclick="setDrawTool('highlight')" title="Highlighter">🖊</button>
+            <button class="draw-tool-btn" id="dtool-erase" onclick="setDrawTool('erase')" title="Eraser">⬜</button>
+            <div class="draw-size">
+              <div class="draw-color-btn" style="background:#7c6af7" onclick="setDrawColor('#7c6af7')"></div>
+              <div class="draw-color-btn" style="background:#e86cbb" onclick="setDrawColor('#e86cbb')"></div>
+              <div class="draw-color-btn" style="background:#4ec9c1" onclick="setDrawColor('#4ec9c1')"></div>
+              <div class="draw-color-btn" style="background:#f5a623" onclick="setDrawColor('#f5a623')"></div>
+              <div class="draw-color-btn" style="background:#ff5f6d" onclick="setDrawColor('#ff5f6d')"></div>
+              <div class="draw-color-btn" style="background:#e8e8f0" onclick="setDrawColor('#e8e8f0')"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- BOTTOM NAV -->
+  <div class="bottom-nav">
+    <button class="nav-btn active" id="nav-books" onclick="navTo('books')">
+      <span class="nav-icon">📓</span>Books
+    </button>
+    <button class="nav-btn" id="nav-sections" onclick="navTo('sections')">
+      <span class="nav-icon">§</span>Sections
+    </button>
+    <button class="nav-btn" id="nav-pages" onclick="navTo('pages')">
+      <span class="nav-icon">📄</span>Pages
+    </button>
+    <button class="nav-btn" id="nav-edit" onclick="navTo('edit')">
+      <span class="nav-icon">✏️</span>Write
+    </button>
+    <button class="nav-btn" id="nav-search" onclick="navTo('search')">
+      <span class="nav-icon">🔍</span>Search
+    </button>
+  </div>
+
+</div>
+
+<!-- ─── MODALS ──────────────────────────────────────── -->
+
+<!-- Notebook Modal -->
+<div class="overlay" id="nb-modal">
+  <div class="modal">
+    <h2>📓 New Notebook</h2>
+    <div class="field">
+      <label>Name</label>
+      <input id="nb-inp" placeholder="e.g., Calculus, Statistics..." onkeydown="if(event.key==='Enter')doCreateNB()">
+    </div>
+    <div class="field">
+      <label>Color</label>
+      <div class="color-row" id="nb-color-row">
+        <div class="cswatch sel" style="background:#7c6af7" data-c="#7c6af7" onclick="pickColor(this)"></div>
+        <div class="cswatch" style="background:#e86cbb" data-c="#e86cbb" onclick="pickColor(this)"></div>
+        <div class="cswatch" style="background:#4ec9c1" data-c="#4ec9c1" onclick="pickColor(this)"></div>
+        <div class="cswatch" style="background:#f5a623" data-c="#f5a623" onclick="pickColor(this)"></div>
+        <div class="cswatch" style="background:#5dde7c" data-c="#5dde7c" onclick="pickColor(this)"></div>
+        <div class="cswatch" style="background:#ff5f6d" data-c="#ff5f6d" onclick="pickColor(this)"></div>
+        <div class="cswatch" style="background:#5b9cf6" data-c="#5b9cf6" onclick="pickColor(this)"></div>
+      </div>
+    </div>
+    <div class="field">
+      <label>Description (optional)</label>
+      <input id="nb-desc" placeholder="What's this notebook for?">
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="hideOverlay('nb-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="doCreateNB()">Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- Section Modal -->
+<div class="overlay" id="sec-modal">
+  <div class="modal">
+    <h2>§ New Section</h2>
+    <div class="field">
+      <label>Name</label>
+      <input id="sec-inp" placeholder="e.g., Chapter 1, Formulas..." onkeydown="if(event.key==='Enter')doCreateSec()">
+    </div>
+    <div class="field">
+      <label>Icon (emoji)</label>
+      <input id="sec-icon" placeholder="📚" value="📚" maxlength="2">
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="hideOverlay('sec-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="doCreateSec()">Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- Backup Modal -->
+<div class="overlay" id="backup-modal">
+  <div class="modal">
+    <h2>💾 Backup & Restore</h2>
+    <p style="color:var(--text-muted);font-size:14px;margin-bottom:20px;line-height:1.6">
+      Export all your notes as a JSON file. Save it to Google Drive, WhatsApp yourself, or store it safely.
+      To restore, use the Import button and select your backup file.
+    </p>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <button class="btn btn-primary" onclick="exportBackup()" style="justify-content:center">
+        ⬇️ Export Backup (.json)
+      </button>
+      <label class="btn btn-ghost" style="justify-content:center;cursor:pointer">
+        ⬆️ Import Backup
+        <input type="file" accept=".json" onchange="importBackup(event)" style="display:none">
+      </label>
+      <div style="height:1px;background:var(--border)"></div>
+      <button class="btn" style="background:#ff5f6d22;color:var(--danger);justify-content:center;border:1px solid var(--danger)" onclick="clearAll()">
+        🗑 Clear All Data
+      </button>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="hideOverlay('backup-modal')">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Context Menu -->
+<div class="ctx-menu" id="ctx-menu">
+  <div class="ctx-item" onclick="ctxAction('rename')">✏️ Rename</div>
+  <div class="ctx-item" onclick="ctxAction('duplicate')">📋 Duplicate</div>
+  <div class="ctx-item" onclick="ctxAction('pin')">📌 Pin / Unpin</div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item danger" onclick="ctxAction('delete')">🗑 Delete</div>
+</div>
+
+<!-- Toast -->
+<div id="toast" style="
+  position:fixed;bottom:70px;left:50%;transform:translateX(-50%) translateY(20px);
+  background:var(--surface);border:1px solid var(--border);border-radius:24px;
+  padding:10px 24px;font-size:13px;color:var(--text);
+  box-shadow:var(--shadow);z-index:300;opacity:0;transition:all 0.25s;pointer-events:none;
+  white-space:nowrap;
+"></div>
+
+<script>
+// ══════════════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════════════
+let S = {
+  notebooks: [],
+  nb: null,    // current notebook
+  sec: null,   // current section
+  pg: null,    // current page
+  color: '#7c6af7',
+  ctx: { type: null, id: null },
+  draw: { active: false, tool: 'pen', color: '#7c6af7', size: 3, drawing: false, lastX:0, lastY:0 },
+  activeNav: 'books',
+};
+
+// ══════════════════════════════════════════════════
+// PERSISTENCE
+// ══════════════════════════════════════════════════
+const STORE_KEY = 'sn_v3';
+
+function persist() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(S.notebooks)); } catch(e){}
+  showSaved();
+}
+
+function loadData() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) S.notebooks = JSON.parse(raw);
+  } catch(e) {}
+  if (!S.notebooks.length) initDemo();
+}
+
+function showSaved() {
+  const el = document.getElementById('toast');
+  // debounce
+  clearTimeout(window._saveTimer);
+  window._saveTimer = setTimeout(() => {
+    toast('✓ Saved');
+  }, 1500);
+}
+
+// ══════════════════════════════════════════════════
+// DEMO DATA
+// ══════════════════════════════════════════════════
+function initDemo() {
+  const econ = mkNB('Economics', '#7c6af7');
+  const calc  = mkNB('Calculus', '#4ec9c1');
+  const stats = mkNB('Statistics', '#f5a623');
+
+  const s1 = mkSec(econ, 'Course Overview', '📚');
+  const s2 = mkSec(econ, 'Microeconomics', '📈');
+  const s3 = mkSec(calc, 'Derivatives', '∂');
+  const s4 = mkSec(calc, 'Exercises', '✏️');
+  const s5 = mkSec(stats, 'Measurement Scales', '📊');
+
+  mkPg(s1,'Welcome','economics,semester',`<h2>Welcome to Economics B.A.</h2><p>This notebook tracks my entire degree at the Open University of Israel.</p><h3>Goals</h3><ul><li>Finish all courses with 85+ average</li><li>Transfer to University of Haifa</li></ul><blockquote>The study of economics is a way to think clearly about the world.</blockquote>`);
+  mkPg(s2,'Supply & Demand','micro,theory',`<h2>Supply and Demand</h2><p>Core model of market equilibrium.</p><h3>Law of Demand</h3><p>As price ↑, quantity demanded ↓ (<i>ceteris paribus</i>)</p><h3>Equilibrium</h3><p>Market clears where <code>Qd = Qs</code></p>`);
+  mkPg(s3,'Derivative Rules','calculus,formulas',`<h2>Derivative Rules</h2><h3>Power Rule</h3><p>f(x) = xⁿ → f'(x) = n·xⁿ⁻¹</p><h3>Chain Rule</h3><p>h'(x) = f'(g(x)) · g'(x)</p><h3>Product Rule</h3><p>(f·g)' = f'g + fg'</p><pre><code>f(x) = x³ + 2x² − 5x + 1\nf'(x) = 3x² + 4x − 5</code></pre>`);
+  mkPg(s5,'Measurement Scales','stats,scales',`<h2>Measurement Scales</h2><h3>Nominal</h3><p>Categories, no order. (gender, nationality)</p><h3>Ordinal</h3><p>Ordered but no equal intervals. (rating 1-5)</p><h3>Interval</h3><p>Equal intervals, no true zero. (Celsius)</p><h3>Ratio</h3><p>Equal intervals + true zero. (income, age)</p>`);
+}
+
+function uid() { return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function mkNB(name,color,desc='') { const n={id:uid(),name,color,desc,sections:[],pinned:false}; S.notebooks.push(n); return n; }
+function mkSec(nb,name,icon='📁') { const s={id:uid(),name,icon,pages:[]}; nb.sections.push(s); return s; }
+function mkPg(sec,title,tagsStr='',content='') {
+  const p={id:uid(),title,tags:tagsStr?tagsStr.split(','):[],content,created:new Date().toISOString(),modified:new Date().toISOString(),pinned:false,drawing:null};
+  sec.pages.push(p); return p;
+}
+
+// ══════════════════════════════════════════════════
+// RENDER
+// ══════════════════════════════════════════════════
+function renderAll() { renderNB(); renderSec(); renderPages(); }
+
+function renderNB() {
+  const el = document.getElementById('nb-list');
+  if (!el) return;
+  el.innerHTML = '';
+  [...S.notebooks].sort((a,b)=>(b.pinned||0)-(a.pinned||0)).forEach(nb => {
+    const count = nb.sections.reduce((s,x)=>s+x.pages.length,0);
+    const d = div('nb-item ani'+(S.nb?.id===nb.id?' active':''));
+    d.innerHTML=`<div class="nb-dot" style="background:${nb.color}"></div>
+      <span class="nb-name">${nb.pinned?'📌 ':''}${x(nb.name)}</span>
+      <span class="nb-badge">${count}</span>`;
+    d.onclick = ()=>selNB(nb.id);
+    d.oncontextmenu = e=>openCtx(e,'nb',nb.id);
+    d.ontouchstart = longpress(e=>openCtx({clientX:e.touches[0].clientX,clientY:e.touches[0].clientY,preventDefault:()=>{}},'nb',nb.id));
+    el.appendChild(d);
+  });
+}
+
+function renderSec() {
+  const el = document.getElementById('sec-list');
+  if (!el) return;
+  if (!S.nb) { el.innerHTML='<div style="padding:20px;font-size:13px;color:var(--text-dim);text-align:center">Select a notebook</div>'; return; }
+  document.getElementById('sec-panel-title').textContent = S.nb.name;
+  el.innerHTML = '';
+  S.nb.sections.forEach(sec => {
+    const d = div('sec-item ani'+(S.sec?.id===sec.id?' active':''));
+    d.innerHTML=`<span class="sec-icon">${sec.icon||'📁'}</span>
+      <span class="sec-name">${x(sec.name)}</span>
+      <span class="sec-count">${sec.pages.length}</span>`;
+    d.onclick = ()=>selSec(sec.id);
+    d.oncontextmenu = e=>openCtx(e,'sec',sec.id);
+    d.ontouchstart = longpress(e=>openCtx({clientX:e.touches[0].clientX,clientY:e.touches[0].clientY,preventDefault:()=>{}},'sec',sec.id));
+    el.appendChild(d);
+  });
+}
+
+function renderPages() {
+  const el = document.getElementById('page-list');
+  if (!el) return;
+  if (!S.sec) { el.innerHTML='<div style="padding:20px;font-size:13px;color:var(--text-dim);text-align:center">Select a section</div>'; return; }
+  document.getElementById('pages-panel-title').textContent = S.sec.name;
+  el.innerHTML = '';
+  [...S.sec.pages].sort((a,b)=>(b.pinned||0)-(a.pinned||0)).forEach(pg => {
+    const date = new Date(pg.modified).toLocaleDateString([],{month:'short',day:'numeric'});
+    const preview = (pg.content||'').replace(/<[^>]+>/g,'').slice(0,55);
+    const tagsHtml = (pg.tags||[]).slice(0,3).map(t=>
+      `<span class="tag-chip" style="background:${S.nb?.color||'#7c6af7'}22;color:${S.nb?.color||'#7c6af7'}">${x(t)}</span>`
+    ).join('');
+    const d = div('page-item ani'+(S.pg?.id===pg.id?' active':''));
+    d.innerHTML=`<div class="page-item-title">${pg.pinned?'📌 ':''}${x(pg.title)||'Untitled'}</div>
+      <div class="page-item-meta">${date}${preview?' · '+x(preview)+'…':''}</div>
+      ${tagsHtml?`<div class="page-item-tags">${tagsHtml}</div>`:''}`;
+    d.onclick = ()=>selPg(pg.id);
+    d.oncontextmenu = e=>openCtx(e,'pg',pg.id);
+    d.ontouchstart = longpress(e=>openCtx({clientX:e.touches[0].clientX,clientY:e.touches[0].clientY,preventDefault:()=>{}},'pg',pg.id));
+    el.appendChild(d);
+  });
+  document.getElementById('pages-side').classList.remove('hidden');
+}
+
+function div(cls) { const d=document.createElement('div'); d.className=cls; return d; }
+function x(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ══════════════════════════════════════════════════
+// SELECTION
+// ══════════════════════════════════════════════════
+function selNB(id) {
+  S.nb = S.notebooks.find(n=>n.id===id);
+  S.sec = S.nb?.sections[0]||null;
+  S.pg = S.sec?.pages[0]||null;
+  switchTab('sec');
+  renderAll();
+  if (S.pg) openEditor(); else showSplash();
+  navTo('sections');
+}
+
+function selSec(id) {
+  if (!S.nb) return;
+  S.sec = S.nb.sections.find(s=>s.id===id);
+  S.pg = S.sec?.pages[0]||null;
+  renderSec(); renderPages();
+  if (S.pg) openEditor(); else showSplash();
+  navTo('pages');
+}
+
+function selPg(id) {
+  if (!S.sec) return;
+  S.pg = S.sec.pages.find(p=>p.id===id);
+  renderPages();
+  openEditor();
+  navTo('edit');
+}
+
+// ══════════════════════════════════════════════════
+// EDITOR
+// ══════════════════════════════════════════════════
+function openEditor() {
+  const pg = S.pg; if (!pg) { showSplash(); return; }
+  document.getElementById('splash').style.display = 'none';
+  const em = document.getElementById('editor-main');
+  em.style.display = 'flex';
+
+  document.getElementById('pg-title').value = pg.title||'';
+  renderTags();
+
+  const ec = document.getElementById('ed-content');
+  ec.innerHTML = pg.content||'';
+  ec.oninput = onEditorInput;
+  ec.onkeydown = onEditorKey;
+
+  // Restore drawing if any
+  const dc = document.getElementById('draw-canvas');
+  if (pg.drawing) {
+    const img = new Image();
+    img.onload = () => {
+      const ctx = dc.getContext('2d');
+      resizeCanvas();
+      ctx.drawImage(img,0,0);
+    };
+    img.src = pg.drawing;
+  } else {
+    const ctx = dc.getContext('2d');
+    resizeCanvas();
+    ctx.clearRect(0,0,dc.width,dc.height);
+  }
+
+  ec.focus();
+}
+
+function showSplash() {
+  document.getElementById('splash').style.display = '';
+  document.getElementById('editor-main').style.display = 'none';
+}
+
+let _saveTimer = null;
+function onEditorInput() {
+  if (!S.pg) return;
+  S.pg.content = document.getElementById('ed-content').innerHTML;
+  S.pg.modified = new Date().toISOString();
+  clearTimeout(_saveTimer);
+  _saveTimer = setTimeout(() => { persist(); renderPages(); }, 800);
+}
+
+function onTitleChange(v) {
+  if (!S.pg) return;
+  S.pg.title = v;
+  S.pg.modified = new Date().toISOString();
+  clearTimeout(_saveTimer);
+  _saveTimer = setTimeout(() => { persist(); renderPages(); }, 600);
+}
+
+function onEditorKey(e) {
+  if (e.key==='Tab') { e.preventDefault(); document.execCommand('insertHTML',false,'&nbsp;&nbsp;&nbsp;&nbsp;'); }
+}
+
+// ══════════════════════════════════════════════════
+// CREATE
+// ══════════════════════════════════════════════════
+function newPage() {
+  if (!S.sec) { if (!S.nb) showOverlay('nb-modal'); else showOverlay('sec-modal'); return; }
+  const pg = mkPg(S.sec,'Untitled Page','','');
+  S.pg = pg;
+  persist(); renderPages(); openEditor();
+  document.getElementById('pg-title').focus();
+  document.getElementById('pg-title').select();
+  navTo('edit');
+}
+
+// ══════════════════════════════════════════════════
+// MODALS
+// ══════════════════════════════════════════════════
+function showOverlay(id) {
+  document.getElementById(id).classList.add('open');
+  const inp = document.getElementById(id).querySelector('input:not([type=file])');
+  if (inp) { inp.value=''; setTimeout(()=>inp.focus(),150); }
+}
+function hideOverlay(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.overlay').forEach(o=>o.addEventListener('click',e=>{if(e.target===o)hideOverlay(o.id);}));
+
+function pickColor(el) {
+  document.querySelectorAll('.cswatch').forEach(s=>s.classList.remove('sel'));
+  el.classList.add('sel');
+  S.color = el.dataset.c;
+}
+
+function doCreateNB() {
+  const name = document.getElementById('nb-inp').value.trim();
+  if (!name) return;
+  const nb = mkNB(name, S.color, document.getElementById('nb-desc').value);
+  S.nb = nb; S.sec = null; S.pg = null;
+  persist(); hideOverlay('nb-modal'); renderAll();
+  showSplash();
+  setTimeout(()=>showOverlay('sec-modal'),300);
+}
+
+function doCreateSec() {
+  if (!S.nb) return;
+  const name = document.getElementById('sec-inp').value.trim();
+  if (!name) return;
+  const sec = mkSec(S.nb, name, document.getElementById('sec-icon').value||'📁');
+  S.sec = sec; S.pg = null;
+  persist(); hideOverlay('sec-modal'); renderAll();
+  showSplash();
+}
+
+// ══════════════════════════════════════════════════
+// TAGS
+// ══════════════════════════════════════════════════
+function renderTags() {
+  const el = document.getElementById('tags-display');
+  if (!el||!S.pg) return;
+  el.innerHTML = (S.pg.tags||[]).map((t,i)=>
+    `<span class="tag-chip" style="background:${S.nb?.color||'#7c6af7'}22;color:${S.nb?.color||'#7c6af7'};cursor:default">
+      ${x(t)} <span onclick="removeTag(${i})" style="cursor:pointer;margin-left:3px">×</span>
+    </span>`
+  ).join('');
+}
+function onTagKey(e) {
+  if ((e.key==='Enter'||e.key===',')&&e.target.value.trim()) {
+    e.preventDefault();
+    if (!S.pg) return;
+    const t = e.target.value.trim().replace(',','');
+    if (t && !(S.pg.tags||[]).includes(t)) { S.pg.tags.push(t); persist(); renderTags(); renderPages(); }
+    e.target.value='';
+  }
+}
+function removeTag(i) { if(!S.pg)return; S.pg.tags.splice(i,1); persist(); renderTags(); renderPages(); }
+
+// ══════════════════════════════════════════════════
+// FORMAT
+// ══════════════════════════════════════════════════
+function ec(cmd,val=null) { document.getElementById('ed-content')?.focus(); document.execCommand(cmd,false,val); onEditorInput(); }
+function fmtBlock(t) { ec('formatBlock',t==='p'?'p':t); }
+function hl(c) { document.getElementById('ed-content')?.focus(); const sel=window.getSelection(); if(sel&&sel.rangeCount&&!sel.isCollapsed) document.execCommand('hiliteColor',false,c); onEditorInput(); }
+function insertTodo() { ec('insertHTML','<div><input type="checkbox" style="margin-right:8px;accent-color:#7c6af7"> <span>Task</span></div>'); }
+function insertTable() { let h='<table>'; h+='<tr>'+'<th>Header</th>'.repeat(3)+'</tr>'; for(let r=1;r<3;r++) h+='<tr>'+'<td>Cell</td>'.repeat(3)+'</tr>'; h+='</table><p></p>'; ec('insertHTML',h); }
+function insertCode() { ec('insertHTML','<pre><code>// Code here\n</code></pre><p></p>'); }
+function insertDate() { const d=new Date().toLocaleString(); ec('insertHTML',`<span style="color:var(--text-muted);font-size:12px">📅 ${d}</span> `); }
+
+// ══════════════════════════════════════════════════
+// DRAWING (STYLUS)
+// ══════════════════════════════════════════════════
+function toggleDraw() {
+  S.draw.active = !S.draw.active;
+  const canvas = document.getElementById('draw-canvas');
+  const bar = document.getElementById('draw-bar');
+  const toolbar = document.getElementById('draw-toolbar');
+  const btn = document.getElementById('draw-btn');
+  if (S.draw.active) {
+    canvas.classList.add('active');
+    bar.classList.add('visible');
+    toolbar.classList.add('visible');
+    btn.style.color = 'var(--accent)';
+    resizeCanvas();
+  } else {
+    canvas.classList.remove('active');
+    bar.classList.remove('visible');
+    toolbar.classList.remove('visible');
+    btn.style.color = '';
+    saveDrawing();
+  }
+}
+
+function resizeCanvas() {
+  const canvas = document.getElementById('draw-canvas');
+  const parent = canvas.parentElement;
+  if (!parent) return;
+  canvas.width = parent.offsetWidth;
+  canvas.height = Math.max(parent.offsetHeight, 800);
+}
+
+function setDrawTool(t) {
+  S.draw.tool = t;
+  ['pen','high','erase'].forEach(id => {
+    document.getElementById('dtool-'+id)?.classList.remove('active');
+  });
+  document.getElementById('dtool-'+t)?.classList.add('active');
+}
+
+function setDrawColor(c) { S.draw.color = c; }
+
+function clearDrawing() {
+  const canvas = document.getElementById('draw-canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if (S.pg) { S.pg.drawing = null; persist(); }
+}
+
+function saveDrawing() {
+  const canvas = document.getElementById('draw-canvas');
+  if (S.pg) {
+    S.pg.drawing = canvas.toDataURL();
+    persist();
+  }
+}
+
+// Drawing event handlers
+function initDrawing() {
+  const canvas = document.getElementById('draw-canvas');
+  const getPos = (e) => {
+    const r = canvas.getBoundingClientRect();
+    const src = e.touches?e.touches[0]:e;
+    return { x:(src.clientX-r.left)*(canvas.width/r.width), y:(src.clientY-r.top)*(canvas.height/r.height) };
+  };
+  const start = (e) => {
+    if (!S.draw.active) return;
+    e.preventDefault();
+    S.draw.drawing = true;
+    const {x,y} = getPos(e);
+    S.draw.lastX = x; S.draw.lastY = y;
+  };
+  const move = (e) => {
+    if (!S.draw.active || !S.draw.drawing) return;
+    e.preventDefault();
+    const ctx = canvas.getContext('2d');
+    const {x,y} = getPos(e);
+    ctx.beginPath();
+    ctx.moveTo(S.draw.lastX, S.draw.lastY);
+    ctx.lineTo(x, y);
+    if (S.draw.tool === 'erase') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = 20;
+    } else if (S.draw.tool === 'highlight') {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = S.draw.color + '66';
+      ctx.lineWidth = 12;
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = S.draw.color;
+      ctx.lineWidth = S.draw.size;
+    }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    S.draw.lastX = x; S.draw.lastY = y;
+  };
+  const end = () => { S.draw.drawing = false; if (S.draw.active) { saveDrawing(); } };
+
+  canvas.addEventListener('pointerdown', start, {passive:false});
+  canvas.addEventListener('pointermove', move, {passive:false});
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointerleave', end);
+}
+
+// ══════════════════════════════════════════════════
+// CONTEXT MENU
+// ══════════════════════════════════════════════════
+function openCtx(e, type, id) {
+  e.preventDefault();
+  S.ctx = {type, id};
+  const m = document.getElementById('ctx-menu');
+  m.style.left = Math.min(e.clientX, window.innerWidth-210)+'px';
+  m.style.top = Math.min(e.clientY, window.innerHeight-200)+'px';
+  m.classList.add('open');
+}
+document.addEventListener('click', ()=>document.getElementById('ctx-menu').classList.remove('open'));
+
+function ctxAction(act) {
+  const {type, id} = S.ctx;
+  if (act==='delete') {
+    if (type==='nb') { if(!confirm('Delete notebook and all content?')) return; S.notebooks=S.notebooks.filter(n=>n.id!==id); if(S.nb?.id===id){S.nb=null;S.sec=null;S.pg=null;} }
+    else if (type==='sec') { if(!confirm('Delete section?')) return; if(S.nb) S.nb.sections=S.nb.sections.filter(s=>s.id!==id); if(S.sec?.id===id){S.sec=null;S.pg=null;} }
+    else if (type==='pg') { if(S.sec) S.sec.pages=S.sec.pages.filter(p=>p.id!==id); if(S.pg?.id===id) S.pg=null; }
+    persist(); renderAll(); if(!S.pg) showSplash();
+  } else if (act==='rename') {
+    let obj = type==='nb'?S.notebooks.find(n=>n.id===id):
+              type==='sec'?(()=>{let r;S.notebooks.forEach(n=>n.sections.forEach(s=>{if(s.id===id)r=s;}));return r;})():
+              (()=>{let r;S.notebooks.forEach(n=>n.sections.forEach(s=>s.pages.forEach(p=>{if(p.id===id)r=p;})));return r;})();
+    if (!obj) return;
+    const name = prompt('New name:', obj.name||obj.title);
+    if (name?.trim()) { if(type==='pg') obj.title=name; else obj.name=name; persist(); renderAll(); if(S.pg?.id===id) document.getElementById('pg-title').value=name; }
+  } else if (act==='duplicate') {
+    if (type==='pg' && S.sec) {
+      const pg = S.sec.pages.find(p=>p.id===id);
+      if (pg) { const c={...pg,id:uid(),title:(pg.title||'Page')+' (copy)',created:new Date().toISOString(),modified:new Date().toISOString()}; S.sec.pages.push(c); persist(); renderPages(); }
+    }
+  } else if (act==='pin') {
+    let obj;
+    if (type==='nb') obj=S.notebooks.find(n=>n.id===id);
+    else if (type==='pg' && S.sec) obj=S.sec.pages.find(p=>p.id===id);
+    if (obj) { obj.pinned=!obj.pinned; persist(); renderAll(); }
+  }
+}
+
+// ══════════════════════════════════════════════════
+// SEARCH
+// ══════════════════════════════════════════════════
+function doSearch(q) {
+  if (!q.trim()) { renderPages(); return; }
+  const ql = q.toLowerCase();
+  const el = document.getElementById('page-list');
+  el.innerHTML = '';
+  let results = [];
+  S.notebooks.forEach(nb=>nb.sections.forEach(sec=>sec.pages.forEach(pg=>{
+    const txt = ((pg.title||'')+' '+(pg.tags||[]).join(' ')+' '+(pg.content||'').replace(/<[^>]+>/g,'')).toLowerCase();
+    if (txt.includes(ql)) results.push({pg,nb,sec});
+  })));
+  if (!results.length) { el.innerHTML='<div style="padding:20px;font-size:13px;color:var(--text-dim);text-align:center">No results</div>'; return; }
+  results.forEach(({pg,nb,sec})=>{
+    const d = div('page-item ani');
+    d.innerHTML=`<div class="page-item-title">${x(pg.title)}</div>
+      <div class="page-item-meta" style="color:${nb.color}">${x(nb.name)} › ${x(sec.name)}</div>`;
+    d.onclick = ()=>{ S.nb=nb; S.sec=sec; S.pg=pg; document.getElementById('search-inp').value=''; renderAll(); openEditor(); navTo('edit'); };
+    el.appendChild(d);
+  });
+  document.getElementById('pages-side').classList.remove('hidden');
+  navTo('pages');
+}
+
+// ══════════════════════════════════════════════════
+// BACKUP / RESTORE
+// ══════════════════════════════════════════════════
+function exportBackup() {
+  const data = JSON.stringify({version:3,exported:new Date().toISOString(),notebooks:S.notebooks},null,2);
+  const blob = new Blob([data],{type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'studynote_backup_'+new Date().toISOString().slice(0,10)+'.json';
+  a.click();
+  toast('✅ Backup exported!');
+}
+
+function importBackup(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if (!data.notebooks) throw new Error('Invalid backup');
+      if (!confirm(`Import ${data.notebooks.length} notebooks? This will REPLACE current data.`)) return;
+      S.notebooks = data.notebooks;
+      S.nb = null; S.sec = null; S.pg = null;
+      persist(); renderAll(); showSplash();
+      toast('✅ Backup restored!');
+      hideOverlay('backup-modal');
+    } catch(err) { alert('Invalid backup file: '+err.message); }
+  };
+  reader.readAsText(file);
+}
+
+function clearAll() {
+  if (!confirm('Delete ALL notes permanently? This cannot be undone.')) return;
+  S.notebooks=[]; S.nb=null; S.sec=null; S.pg=null;
+  persist(); renderAll(); showSplash();
+  hideOverlay('backup-modal');
+  toast('🗑 All data cleared');
+}
+
+function exportPage() {
+  if (!S.pg) return;
+  const title = S.pg.title||'Note';
+  const body = document.getElementById('ed-content')?.innerHTML||'';
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${title}</title>
+    <style>body{font-family:Georgia,serif;max-width:800px;margin:40px auto;padding:20px;color:#222;line-height:1.75}
+    h1{font-size:28px}h2{font-size:22px}h3{font-size:17px}
+    blockquote{border-left:3px solid #7c6af7;padding:6px 16px;background:#f5f5ff;border-radius:4px}
+    code{background:#f0f0f0;padding:2px 6px;border-radius:3px;font-size:13px}
+    pre{background:#f0f0f0;padding:14px;border-radius:8px}
+    table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:8px}th{background:#f5f5f5}
+    </style></head><body><h1>${title}</h1>${body}</body></html>`;
+  const blob = new Blob([html],{type:'text/html'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = title.replace(/[^a-z0-9]/gi,'_')+'.html';
+  a.click();
+}
+
+// ══════════════════════════════════════════════════
+// BOTTOM NAV (Tablet Navigation)
+// ══════════════════════════════════════════════════
+function navTo(panel) {
+  S.activeNav = panel;
+  ['books','sections','pages','edit','search'].forEach(p=>{
+    document.getElementById('nav-'+p)?.classList.remove('active');
+  });
+  document.getElementById('nav-'+panel)?.classList.add('active');
+
+  const drawer = document.getElementById('drawer');
+  const pagesSide = document.getElementById('pages-side');
+  const edWrap = document.getElementById('editor-wrap');
+
+  if (window.innerWidth > 900) {
+    // Wide tablet: always show all
+    drawer.classList.remove('hidden');
+    if (S.sec) pagesSide.classList.remove('hidden');
+    return;
+  }
+
+  // Narrow tablet / phone: show one panel at a time
+  drawer.classList.add('hidden');
+  pagesSide.classList.add('hidden');
+
+  if (panel==='books') { drawer.classList.remove('hidden'); switchTab('nb'); }
+  else if (panel==='sections') { drawer.classList.remove('hidden'); switchTab('sec'); }
+  else if (panel==='pages') { if(S.sec) pagesSide.classList.remove('hidden'); }
+  else if (panel==='edit') { /* editor is always visible underneath */ }
+  else if (panel==='search') { if(S.sec) pagesSide.classList.remove('hidden'); document.getElementById('search-inp').focus(); }
+}
+
+function switchTab(t) {
+  document.getElementById('tab-nb').classList.toggle('active',t==='nb');
+  document.getElementById('tab-sec').classList.toggle('active',t==='sec');
+  document.getElementById('panel-nb').classList.toggle('active',t==='nb');
+  document.getElementById('panel-sec').classList.toggle('active',t==='sec');
+}
+
+// ══════════════════════════════════════════════════
+// TOAST
+// ══════════════════════════════════════════════════
+let _toastT;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.style.opacity='1'; el.style.transform='translateX(-50%) translateY(0)';
+  clearTimeout(_toastT);
+  _toastT = setTimeout(()=>{ el.style.opacity='0'; el.style.transform='translateX(-50%) translateY(10px)'; }, 1800);
+}
+
+// ══════════════════════════════════════════════════
+// LONG PRESS (for context menu on touch)
+// ══════════════════════════════════════════════════
+function longpress(cb) {
+  let timer;
+  return function(e) {
+    timer = setTimeout(()=>cb(e), 500);
+    const cancel = ()=>clearTimeout(timer);
+    document.addEventListener('touchend', cancel, {once:true});
+    document.addEventListener('touchmove', cancel, {once:true});
+  };
+}
+
+// ══════════════════════════════════════════════════
+// KEYBOARD SHORTCUTS
+// ══════════════════════════════════════════════════
+document.addEventListener('keydown', e=>{
+  if (e.ctrlKey&&e.key==='n') { e.preventDefault(); newPage(); }
+  if (e.key==='Escape') document.querySelectorAll('.overlay.open').forEach(o=>o.classList.remove('open'));
+});
+
+// Auto-save when leaving
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden && S.pg) persist(); });
+window.addEventListener('pagehide', ()=>{ if(S.pg) persist(); });
+window.addEventListener('beforeunload', ()=>{ if(S.pg) persist(); });
+
+// ══════════════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════════════
+loadData();
+renderAll();
+initDrawing();
+
+// Set initial nav state based on screen size
+if (window.innerWidth <= 900) navTo('books');
+else {
+  document.getElementById('drawer').classList.remove('hidden');
+}
+
+// Show first page if available
+if (S.notebooks.length && S.notebooks[0].sections.length) {
+  S.nb = S.notebooks[0];
+  S.sec = S.nb.sections[0];
+  S.pg = S.sec.pages[0]||null;
+  renderAll();
+  if (S.pg) openEditor();
+}
+
+// Handle resize
+window.addEventListener('resize', ()=>{
+  if (S.draw.active) resizeCanvas();
+});
+</script>
+</body>
+</html>
